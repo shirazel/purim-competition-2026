@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>קרנבל התחפושות - לוח הקרנה וניהול</title>
+    
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;900&display=swap" rel="stylesheet">
+    
+    <!-- Scripts -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Firebase SDK (Compat Version) -->
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+
+    <style>
+        body {
+            font-family: 'Rubik', sans-serif;
+            background-color: #fff7ed;
+            background-image: radial-gradient(#facc15 0.5px, transparent 0.5px), radial-gradient(#facc15 0.5px, #fff7ed 0.5px);
+            background-size: 20px 20px;
+            direction: rtl;
+            margin: 0;
+            overflow-x: hidden;
+        }
+        .circus-header {
+            background: #e11d48;
+            background-image: repeating-linear-gradient(45deg, #e11d48, #e11d48 20px, #be123c 20px, #be123c 40px);
+            border-bottom: 8px solid #facc15;
+        }
+        .btn-primary {
+            background-color: #be123c !important;
+            color: white !important;
+            border: 3px solid #000 !important;
+            box-shadow: 0 4px 0 #000 !important;
+            transition: all 0.1s;
+            cursor: pointer;
+            border-radius: 1.5rem;
+            font-weight: bold;
+        }
+        .btn-primary:active { transform: translateY(2px); box-shadow: 0 2px 0 #000 !important; }
+        .loader { border: 5px solid #f3f3f3; border-top: 5px solid #be123c; border-radius: 50%; width: 50px; height: 50px; animation: spin 1s linear infinite; margin: 20px auto; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .animate-pop { animation: pop 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        @keyframes pop { 0% { transform: scale(0.8); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+        .admin-modal-overlay { background: rgba(0, 0, 0, 0.85); backdrop-filter: blur(8px); }
+        .vote-selected { border: 6px solid #2563eb !important; transform: scale(0.98); box-shadow: 0 0 20px rgba(37, 99, 235, 0.4); }
+        .zoom-overlay { background: rgba(0,0,0,0.95); backdrop-filter: blur(10px); z-index: 1000; position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+        .stat-card { background: white; border: 3px solid #e2e8f0; border-radius: 1.5rem; text-align: center; padding: 1rem; }
+        .credit-footer { background: rgba(255, 255, 255, 0.9); border-top: 2px solid #facc15; backdrop-filter: blur(5px); }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo } = React;
+
+        // --- Icons ---
+        const LockIcon = () => <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>;
+        const UnlockIcon = () => <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>;
+        const PartyIcon = () => <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v10"></path><path d="m14 2 5 5"></path><path d="m2 22 10-10"></path><path d="m8 11 5 5"></path></svg>;
+        const CrownIcon = () => <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-yellow-500"><path d="M2 4l3 12h14l3-12-6 7-4-7-4 7-6-7z"></path></svg>;
+        const SaveIcon = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>;
+        const LogOutIcon = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>;
+        const MaximizeIcon = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>;
+        const XIcon = () => <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>;
+        const DiceIcon = () => <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.2"></circle><circle cx="15.5" cy="15.5" r="1.2"></circle><circle cx="15.5" cy="8.5" r="1.2"></circle><circle cx="8.5" cy="15.5" r="1.2"></circle><circle cx="12" cy="12" r="1.2"></circle></svg>;
+        const GlobeIcon = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>;
+        const WhatsAppIcon = () => (
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
+          </svg>
+        );
+
+        // --- Firebase Configuration ---
+        // זוהי לוגיקה שמאפשרת להריץ את הקוד גם כאן וגם אצלך
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {
+            apiKey: "AIzaSyAv97v2QVnkrAU9oB78dGgYU-Qfkp-UNxI",
+  authDomain: "shaon-3bc30.firebaseapp.com",
+  projectId: "shaon-3bc30",
+  storageBucket: "shaon-3bc30.firebasestorage.app",
+  messagingSenderId: "839456605170",
+  appId: "1:839456605170:web:604171f2a4c6148d46616b",
+  measurementId: "G-PW2VMFFWP2"
+        };
+        
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'purim-contest-production-shira';
+        
+        if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = firebase.firestore();
+
+        const STAGES = { UPLOAD: 'upload', VOTING: 'voting', RESULTS: 'results' };
+        const ADMIN_PASS = "2025";
+
+        const App = () => {
+            const [user, setUser] = useState(null);
+            const [authReady, setAuthReady] = useState(false);
+            const [roomId, setRoomId] = useState(() => {
+                try { return new URLSearchParams(window.location.search).get('room'); } catch(e) { return null; }
+            });
+            const [roomInput, setRoomInput] = useState('');
+            const [stage, setStage] = useState(STAGES.UPLOAD);
+            const [contestTitle, setContestTitle] = useState('קרנבל התחפושות');
+            const [allParticipants, setAllParticipants] = useState([]);
+            const [allVotes, setAllVotes] = useState([]);
+            const [isAdmin, setIsAdmin] = useState(false);
+            const [showAdminLogin, setShowAdminLogin] = useState(false);
+            const [showExitConfirm, setShowExitConfirm] = useState(false);
+            const [adminPassInput, setAdminPassInput] = useState('');
+            const [msg, setMsg] = useState(null);
+            const [isPinExpanded, setIsPinExpanded] = useState(false);
+            const [zoomedImage, setZoomedImage] = useState(null);
+
+            const showMsg = (text) => { setMsg(text); setTimeout(() => setMsg(null), 3000); };
+
+            useEffect(() => {
+                const initAuth = async () => {
+                    try {
+                        // RULE 3: Auth Before Queries
+                        await auth.signInAnonymously();
+                    } catch (e) { 
+                        console.error("Auth init error:", e);
+                        // If it's a placeholder, it's expected to fail in dev, but show user-friendly msg
+                        if(firebaseConfig.apiKey.includes("הדביקי")) {
+                           showMsg("נא לעדכן את הגדרות Firebase בקוד");
+                        }
+                    }
+                };
+                initAuth();
+                const unsubscribe = auth.onAuthStateChanged(u => {
+                    setUser(u);
+                    if (u) setAuthReady(true);
+                });
+                return () => unsubscribe();
+            }, []);
+
+            useEffect(() => {
+                if (!authReady || !user || !roomId) return;
+                
+                const roomPath = `artifacts/${appId}/public/data/rooms/${roomId}`;
+                const unsubRoom = db.doc(roomPath).onSnapshot(doc => {
+                    if (doc.exists) {
+                        const d = doc.data();
+                        setStage(d.stage || STAGES.UPLOAD);
+                        setContestTitle(d.displayTitle || "קרנבל התחפושות");
+                    } else {
+                        db.doc(roomPath).set({ stage: STAGES.UPLOAD, displayTitle: "קרנבל התחפושות", createdAt: new Date().toISOString() }).catch(() => {});
+                    }
+                }, err => console.error(err));
+
+                const unsubParts = db.collection(`artifacts/${appId}/public/data/participants`).onSnapshot(snap => {
+                    setAllParticipants(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+                }, err => console.error(err));
+
+                const unsubVotes = db.collection(`artifacts/${appId}/public/data/votes`).onSnapshot(snap => {
+                    setAllVotes(snap.docs.map(d => d.data()));
+                }, err => console.error(err));
+
+                if (sessionStorage.getItem(`admin_${roomId}`) === 'true') setIsAdmin(true);
+                return () => { unsubRoom(); unsubParts(); unsubVotes(); };
+            }, [authReady, user, roomId]);
+
+            const participants = useMemo(() => allParticipants.filter(p => p.roomId === roomId), [allParticipants, roomId]);
+            const roomVotes = useMemo(() => allVotes.filter(v => v.roomId === roomId), [allVotes, roomId]);
+
+            const results = useMemo(() => {
+                const scores = {};
+                participants.forEach(p => scores[p.id] = { ...p, score: 0 });
+                roomVotes.forEach(v => {
+                    if (v.choices?.first && scores[v.choices.first]) scores[v.choices.first].score += 3;
+                    if (v.choices?.second && scores[v.choices.second]) scores[v.choices.second].score += 2;
+                    if (v.choices?.third && scores[v.choices.third]) scores[v.choices.third].score += 1;
+                });
+                return Object.values(scores).sort((a, b) => b.score - a.score);
+            }, [participants, roomVotes]);
+
+            const myVote = useMemo(() => roomVotes.find(v => v.userId === user?.uid)?.choices || { first: null, second: null, third: null }, [roomVotes, user]);
+
+            const handleAdminLogin = () => {
+                if (adminPassInput === ADMIN_PASS) {
+                    setIsAdmin(true);
+                    sessionStorage.setItem(`admin_${roomId}`, 'true');
+                    setShowAdminLogin(false);
+                    setAdminPassInput('');
+                    showMsg("מצב מנהלת הופעל! 👩‍🏫");
+                } else {
+                    showMsg("קוד שגוי ❌");
+                }
+            };
+
+            const generateRandomPin = () => {
+                const pin = Math.floor(100000 + Math.random() * 900000).toString();
+                setRoomInput(pin);
+                showMsg(`נוצר קוד: ${pin} 🎲`);
+            };
+
+            if (!authReady && !firebaseConfig.apiKey.includes("הדביקי")) {
+                return <div className="min-h-screen flex flex-col items-center justify-center font-bold text-rose-600 gap-6" style={{backgroundColor:'#fff7ed'}}><div className="loader"></div><p className="text-xl text-center">מתחבר למערכת... 🎪</p></div>;
+            }
+
+            if (!roomId) return (
+                <div className="min-h-screen flex flex-col items-center justify-center p-6" style={{backgroundColor: '#fff7ed'}}>
+                    <div className="bg-white p-10 rounded-[3rem] shadow-2xl border-8 border-white text-center max-w-md w-full animate-pop">
+                        <div className="bg-rose-600 w-24 h-24 rounded-full flex items-center justify-center mx-auto mb-8 shadow-xl text-white"><PartyIcon /></div>
+                        <h1 className="text-4xl font-bold text-slate-800 mb-4 text-center">ברוכים הבאים!</h1>
+                        <p className="text-slate-500 font-bold mb-8 text-lg text-right">הזינו את קוד התחרות:</p>
+                        <form onSubmit={(e) => { e.preventDefault(); const clean = roomInput.trim().toLowerCase().replace(/[^a-z0-9א-ת-]/g, '-'); if(clean) setRoomId(clean); }} className="space-y-6">
+                            <div className="relative">
+                                <input value={roomInput} onChange={e => setRoomInput(e.target.value)} placeholder="" className="w-full p-5 border-4 border-slate-100 rounded-3xl text-center text-3xl font-black outline-none focus:border-rose-600 shadow-inner pr-16" autoFocus />
+                                <button type="button" onClick={generateRandomPin} className="absolute right-4 top-1/2 -translate-y-1/2 p-2 bg-slate-100 text-slate-400 hover:text-rose-600 rounded-full transition-colors"><DiceIcon /></button>
+                            </div>
+                            <button type="submit" className="btn-primary w-full py-5 text-2xl font-bold font-bold">כניסה לתחרות 🎭</button>
+                        </form>
+                    </div>
+                </div>
+            );
+
+            return (
+                <div className="min-h-screen flex flex-col">
+                    {msg && <div className="fixed top-24 left-1/2 -translate-x-1/2 bg-slate-800 text-white px-6 py-3 rounded-xl font-bold z-[1000] shadow-2xl animate-pop text-center">{msg}</div>}
+
+                    {zoomedImage && (
+                        <div className="fixed inset-0 z-[200] zoom-overlay flex items-center justify-center p-4 cursor-pointer" onClick={() => setZoomedImage(null)}>
+                            <button className="absolute top-6 right-6 text-white bg-black/50 p-2 rounded-full hover:bg-black/70 transition-colors"><XIcon /></button>
+                            <img src={zoomedImage} className="max-w-full max-h-full rounded-3xl shadow-2xl animate-pop object-contain border-4 border-white" />
+                        </div>
+                    )}
+
+                    {isPinExpanded && (
+                        <div className="fixed inset-0 z-[150] admin-modal-overlay flex items-center justify-center p-6 cursor-pointer animate-in fade-in duration-300" onClick={() => setIsPinExpanded(false)}>
+                            <div className="bg-white p-12 md:p-24 rounded-[4rem] shadow-2xl text-center border-[12px] border-yellow-400 animate-pop">
+                                <p className="text-slate-500 font-bold text-3xl mb-4 text-center">משתתפים, הקוד לחדר הוא:</p>
+                                <h2 className="text-[10rem] md:text-[18rem] font-black text-rose-600 tracking-widest uppercase leading-none drop-shadow-xl">{roomId}</h2>
+                                <p className="text-slate-400 font-bold italic text-2xl mt-8 animate-pulse text-center font-bold">הזינו את הקוד והצטרפו לתחרות! 🎭</p>
+                            </div>
+                        </div>
+                    )}
+
+                    {showExitConfirm && (
+                        <div className="fixed inset-0 z-[100] admin-modal-overlay flex items-center justify-center p-6" onClick={() => setShowExitConfirm(false)}>
+                            <div className="bg-white rounded-[2.5rem] p-10 max-w-sm w-full shadow-2xl animate-pop text-center" onClick={e => e.stopPropagation()}>
+                                <h3 className="text-2xl font-bold mb-4 text-slate-800 text-center font-bold font-bold text-center leading-relaxed">לצאת מהחדר?</h3>
+                                <div className="flex gap-4">
+                                    <button onClick={() => setRoomId(null)} className="btn-primary flex-1 py-4 text-lg font-bold font-bold">כן, יציאה</button>
+                                    <button onClick={() => setShowExitConfirm(false)} className="bg-slate-100 text-slate-600 flex-1 py-4 rounded-2xl font-bold font-bold">ביטול</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {showAdminLogin && (
+                        <div className="fixed inset-0 z-[100] admin-modal-overlay flex items-center justify-center p-6" onClick={() => setShowAdminLogin(false)}>
+                            <div className="bg-white rounded-[2.5rem] p-10 max-w-sm w-full shadow-2xl animate-pop text-center" onClick={e => e.stopPropagation()}>
+                                <h3 className="text-2xl font-bold mb-6 text-slate-800 text-right font-bold font-bold">כניסת מנהלת 🔒</h3>
+                                <input type="password" value={adminPassInput} onChange={e => setAdminPassInput(e.target.value)} placeholder="קוד סודי" className="w-full p-4 border-4 border-slate-50 rounded-2xl mb-6 text-center text-3xl font-bold outline-none focus:border-rose-600 shadow-inner" autoFocus onKeyDown={e => e.key === 'Enter' && handleAdminLogin()} />
+                                <button onClick={handleAdminLogin} className="btn-primary w-full py-4 text-xl font-bold font-bold">אישור</button>
+                            </div>
+                        </div>
+                    )}
+
+                    <header className="circus-header p-6 text-white shadow-xl flex justify-between items-center sticky top-0 z-50">
+                        <div className="flex items-center gap-4 text-right">
+                            <div className="bg-white p-2 rounded-full text-rose-600 shadow-lg"><PartyIcon /></div>
+                            <div>
+                                <h1 className="text-xl md:text-2xl font-bold truncate max-w-[150px] md:max-w-full font-bold">{contestTitle}</h1>
+                                <p className="text-yellow-300 text-xs font-bold italic uppercase font-bold text-right leading-none">חדר: {roomId}</p>
+                            </div>
+                        </div>
+                        <div className="flex gap-2">
+                             <button onClick={() => setShowExitConfirm(true)} className="p-3 bg-white/10 rounded-xl text-white hover:bg-white/20 transition-colors"><LogOutIcon /></button>
+                            <button onClick={() => isAdmin ? setIsAdmin(false) : setShowAdminLogin(true)} className={`p-3 rounded-xl border-2 transition-all ${isAdmin ? 'bg-white text-rose-600 border-white shadow-inner' : 'bg-white/20 border-white/30 text-white'}`}>
+                                {isAdmin ? <UnlockIcon /> : <LockIcon />}
+                            </button>
+                        </div>
+                    </header>
+
+                    <div className="max-w-6xl mx-auto px-6 py-8 flex-grow w-full">
+                        {isAdmin && (
+                            <div className="space-y-6 animate-in slide-in-from-top-4 mb-10">
+                                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                                    <div onClick={() => setIsPinExpanded(true)} className="stat-card p-4 rounded-3xl text-center cursor-pointer hover:scale-105 transition-all bg-yellow-400 border-yellow-500 relative group overflow-hidden">
+                                        <div className="absolute top-2 right-2 text-rose-800 opacity-50"><MaximizeIcon /></div>
+                                        <p className="text-rose-900 font-bold text-[10px] uppercase mb-1 text-center font-bold">קוד הקרנה (הגדלה)</p>
+                                        <h2 className="text-4xl font-black text-rose-600 tracking-widest text-center">{roomId}</h2>
+                                    </div>
+                                    <div className="stat-card p-4 rounded-3xl text-center">
+                                        <p className="text-slate-400 font-bold text-[10px] uppercase mb-1 text-center font-bold">משתתפים שהעלו</p>
+                                        <h2 className="text-4xl font-black text-slate-800 text-center font-bold">{participants.length}</h2>
+                                    </div>
+                                    <div className="stat-card p-4 rounded-3xl text-center">
+                                        <p className="text-slate-400 font-bold text-[10px] uppercase mb-1 text-center font-bold">משתתפים שהצביעו</p>
+                                        <h2 className="text-4xl font-black text-rose-600 text-center font-bold">{roomVotes.length}</h2>
+                                    </div>
+                                    <div className="stat-card p-4 rounded-3xl text-right">
+                                        <label className="font-bold text-slate-700 block text-[10px] mb-2 font-bold leading-none text-right">שלב התחרות:</label>
+                                        <div className="flex bg-slate-100 p-1 rounded-xl gap-1">
+                                            {Object.values(STAGES).map(s => <button key={s} onClick={() => db.doc(`artifacts/${appId}/public/data/rooms/${roomId}`).update({stage: s})} className={`flex-1 py-2 text-[9px] font-bold rounded-lg transition-all ${stage === s ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-500'}`}>{s === 'upload' ? 'העלאה' : s === 'voting' ? 'הצבעה' : 'תוצאות'}</button>)}
+                                        </div>
+                                    </div>
+                                </div>
+                                <div className="bg-white p-4 rounded-3xl shadow-sm border-2 border-slate-100 text-right">
+                                    <div className="flex gap-2 items-center">
+                                        <label className="font-bold text-slate-700 whitespace-nowrap text-sm font-bold font-bold font-bold">כותרת התחרות:</label>
+                                        <input value={contestTitle} onChange={e => setContestTitle(e.target.value)} className="flex-1 p-2 bg-slate-50 border-2 rounded-xl outline-none focus:border-rose-600 font-bold shadow-inner" />
+                                        <button onClick={() => db.doc(`artifacts/${appId}/public/data/rooms/${roomId}`).update({displayTitle: contestTitle})} className="bg-rose-600 text-white p-2 rounded-xl hover:bg-rose-700 transition-colors shadow-sm"><SaveIcon /></button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        <main>
+                            {stage === STAGES.UPLOAD && (
+                                <div className="space-y-12">
+                                    {!isAdmin ? (
+                                        <UploadView participants={participants} myId={user?.uid} onAdd={async (n, c, i) => {
+                                            const img = new Image(); img.src = i;
+                                            await new Promise(res => { img.onload = async () => {
+                                                const cvs = document.createElement('canvas'); const ctx = cvs.getContext('2d');
+                                                cvs.width = 500; cvs.height = (img.height / img.width) * 500;
+                                                ctx.drawImage(img, 0, 0, cvs.width, cvs.height);
+                                                const comp = cvs.toDataURL('image/jpeg', 0.6);
+                                                await db.collection(`artifacts/${appId}/public/data/participants`).add({ name: n, costume: c, imageUrl: comp, roomId, userId: user.uid, createdAt: new Date().toISOString() });
+                                                showMsg("התחפושת עלתה! 🎉"); res();
+                                            }; });
+                                        }} />
+                                    ) : <div className="text-center"><p className="text-rose-600 font-bold text-2xl italic mb-8 animate-pulse text-center font-bold font-bold">גלריית תחפושות מתעדכנת בשידור חי...</p></div>}
+                                    <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-6 text-center">
+                                        {participants.map(p => (
+                                            <div key={p.id} onClick={() => setZoomedImage(p.imageUrl)} className="bg-white rounded-2xl overflow-hidden shadow-lg border-2 border-white animate-pop cursor-zoom-in hover:scale-105 transition-all group">
+                                                <div className="relative overflow-hidden aspect-[3/4]"><img src={p.imageUrl} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" /><div className="absolute inset-0 bg-black/10 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-center"><MaximizeIcon /></div></div>
+                                                <div className="p-3 text-center bg-white border-t border-slate-50 font-bold">
+                                                    <p className="font-bold text-slate-800 truncate text-sm text-center font-bold font-bold">{p.name}</p>
+                                                    <p className="text-rose-600 text-base font-black truncate text-center font-bold font-bold">{p.costume}</p>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {stage === STAGES.VOTING && (
+                                <div className="space-y-8">
+                                    {isAdmin && <div className="text-center mb-8 font-bold text-center"><p className="text-rose-600 font-bold text-2xl italic animate-pulse text-center font-bold text-center text-center font-bold">שלב ההצבעה החל! {roomVotes.length} משתתפים הצביעו 🗳️</p></div>}
+                                    <VotingView isAdmin={isAdmin} participants={participants} myVote={myVote} onVote={async (newChoices) => {
+                                            if (!user) return;
+                                            const docId = `${roomId}_${user.uid}`;
+                                            await db.collection(`artifacts/${appId}/public/data/votes`).doc(docId).set({ userId: user.uid, roomId, choices: newChoices, timestamp: new Date().toISOString() });
+                                            showMsg("הצבעתך נשמרה! ✅");
+                                        }} onZoom={setZoomedImage}
+                                    />
+                                </div>
+                            )}
+                            {stage === STAGES.RESULTS && <ResultsView results={results} onZoom={setZoomedImage} />}
+                        </main>
+                    </div>
+
+                    <footer className="mt-20 p-8 text-center credit-footer rounded-t-[2.5rem]">
+                        <div className="max-w-md mx-auto space-y-4 text-center">
+                            <p className="text-base font-bold text-slate-800 text-center font-bold font-bold font-bold font-bold">המערכת נוצרה באהבה ע"י <span className="text-rose-600 font-bold font-bold">שירה רוט זליקוביץ</span></p>
+                            <div className="flex justify-center gap-8 text-center">
+                                <a href="https://www.lomdot.org/" target="_blank" className="flex flex-col items-center gap-1 group font-bold text-slate-500 font-bold font-bold"><div className="p-2.5 bg-white rounded-2xl shadow-md group-hover:scale-110 transition-all text-rose-600"><GlobeIcon /></div><span className="text-[10px]">האתר שלי</span></a>
+                                <a href="https://wa.me/972523930628" target="_blank" className="flex flex-col items-center gap-1 group font-bold text-slate-500 font-bold font-bold"><div className="p-2.5 bg-white rounded-2xl shadow-md group-hover:scale-110 transition-all text-green-600"><WhatsAppIcon /></div><span className="text-[10px]">סדנאות AI</span></a>
+                            </div>
+                        </div>
+                    </footer>
+                </div>
+            );
+        };
+
+        const UploadView = ({ onAdd, participants = [], myId }) => {
+            const [name, setName] = useState(""); const [costume, setCostume] = useState(""); const [img, setImg] = useState(""); const [loading, setLoading] = useState(false);
+            if (participants.some(p => p.userId === myId)) return <div className="bg-rose-600 text-white p-10 rounded-[2.5rem] text-center font-bold text-2xl animate-pulse shadow-xl border-4 border-white max-w-2xl mx-auto font-bold text-center font-bold">התחפושת שלך נקלטה!</div>;
+            return (
+                <div className="bg-white p-8 rounded-[2.5rem] shadow-xl border-4 border-white animate-pop text-right max-w-2xl mx-auto font-bold"><h2 className="text-3xl font-bold text-rose-600 mb-6 text-right font-black font-bold font-bold font-bold">הצטרפו לתחרות! 🎭</h2><div className="space-y-4 font-bold text-right font-bold"><label className="font-bold text-slate-700 block mr-2 italic font-bold text-right text-right leading-none font-bold">שם מלא:</label><input value={name} onChange={e => setName(e.target.value)} className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl outline-none focus:border-rose-600 font-bold shadow-inner" /><label className="font-bold text-slate-700 block mr-2 italic font-bold text-right text-right leading-none font-bold font-bold">מה התחפושת?</label><input value={costume} onChange={e => setCostume(e.target.value)} className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl outline-none focus:border-rose-600 font-bold shadow-inner" /><div className="border-4 border-dashed border-slate-200 rounded-2xl p-6 text-center cursor-pointer relative h-48 flex items-center justify-center overflow-hidden hover:bg-slate-50 transition-all group font-bold font-bold">{img ? <img src={img} className="absolute inset-0 w-full h-full object-cover" /> : <div className="flex flex-col items-center text-slate-300 font-bold group-hover:text-rose-400 transition-colors text-center font-bold font-bold">📸 לחצו להעלאת תמונה</div>}<input type="file" className="absolute inset-0 opacity-0 cursor-pointer font-bold" accept="image/*" onChange={e => { const f = e.target.files[0]; if (f) { const r = new FileReader(); r.onloadend = () => setImg(r.result); r.readAsDataURL(f); } }} /></div><button onClick={async () => { if(!name || !img) return; setLoading(true); await onAdd(name, costume, img); setLoading(false); }} disabled={!img || loading || !name} className="btn-primary w-full py-4 text-xl font-bold font-bold font-bold font-bold">אני בפנים! 🔥</button></div></div>
+            );
+        };
+
+        const VotingView = ({ participants = [], onVote, isAdmin, myVote, onZoom }) => {
+            const handleVoteClick = (rank, pid) => { if(isAdmin) return; let n = {...myVote}; if(n.first === pid) n.first = null; if(n.second === pid) n.second = null; if(n.third === pid) n.third = null; n[rank] = pid; onVote(n); };
+            return (
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-8">
+                    {participants.map(p => {
+                        const s = myVote.first === p.id || myVote.second === p.id || myVote.third === p.id;
+                        return (
+                            <div key={p.id} className={`bg-white rounded-[2rem] overflow-hidden shadow-2xl border-4 transition-all relative ${s ? 'vote-selected' : 'border-white'}`}>{s && <div className="absolute top-4 right-4 bg-blue-600 rounded-full p-2 shadow-lg z-10 animate-pop font-bold"><CheckIcon /></div>}<div className="relative group cursor-zoom-in" onClick={() => onZoom(p.imageUrl)}><img src={p.imageUrl} className="aspect-[4/5] object-cover w-full" /><div className="absolute inset-0 bg-black/10 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-center"><MaximizeIcon /></div></div><div className="p-4 bg-white text-center font-bold text-center font-bold"><p className="font-bold text-xl text-slate-800 truncate text-center font-bold text-center font-bold font-bold">{p.name}</p><p className="text-rose-600 text-xl font-black mb-4 italic truncate text-center font-bold text-center font-bold font-bold">{p.costume}</p>{!isAdmin && <div className="flex flex-col gap-2"><button onClick={(e) => { e.stopPropagation(); handleVoteClick('first', p.id); }} className={`py-2 font-bold rounded-xl text-sm transition-all ${myVote.first === p.id ? 'bg-yellow-400 text-rose-800 scale-105 shadow-md font-bold' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}>🥇 מקום 1</button><button onClick={(e) => { e.stopPropagation(); handleVoteClick('second', p.id); }} className={`py-2 font-bold rounded-xl text-sm transition-all ${myVote.second === p.id ? 'bg-slate-300 text-slate-800 scale-105 shadow-md font-bold' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}>🥈 מקום 2</button><button onClick={(e) => { e.stopPropagation(); handleVoteClick('third', p.id); }} className={`py-2 font-bold rounded-xl text-sm transition-all ${myVote.third === p.id ? 'bg-orange-200 text-orange-800 scale-105 shadow-md font-bold' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}>🥉 מקום 3</button></div>}</div></div>
+                        );
+                    })}
+                </div>
+            );
+        };
+
+        const ResultsView = ({ results = [], onZoom }) => (
+            <div className="text-center animate-in zoom-in duration-700 pb-20 relative max-w-4xl mx-auto"><h2 className="text-5xl font-bold text-rose-600 mb-12 flex flex-col gap-2 items-center text-center font-black drop-shadow-sm font-bold text-center font-bold text-center font-bold text-center"><span className="text-7xl text-center text-center">🏆</span> המנצחים הגדולים!</h2><div className="flex justify-center items-end gap-2 md:gap-12 mb-20 px-2 pt-10 text-center">
+                {results[1] && <div className="flex flex-col items-center flex-1 max-w-[200px] animate-in slide-in-from-bottom-10 duration-1000"><div className="relative group cursor-zoom-in w-full" onClick={() => onZoom(results[1].imageUrl)}><img src={results[1].imageUrl} className="w-full aspect-square rounded-3xl border-4 border-slate-300 object-cover shadow-lg hover:scale-105 transition-all" /><div className="absolute inset-0 bg-black/10 opacity-0 group-hover:opacity-100 flex items-center justify-center rounded-3xl text-center"><MaximizeIcon /></div></div><div className="h-32 w-full bg-slate-200 rounded-t-[2.5rem] mt-4 flex flex-col items-center pt-4 font-black text-slate-600 shadow-inner text-4xl text-center font-bold text-center font-bold text-center font-bold">2</div><p className="mt-3 font-bold text-slate-700 truncate w-full text-lg leading-tight text-center font-bold text-center font-bold">{results[1].name}</p><p className="text-rose-600 text-xl font-black italic truncate w-full text-center font-bold text-center font-bold">{results[1].costume}</p></div>}
+                {results[0] && <div className="flex flex-col items-center z-10 flex-1 max-w-[280px] scale-110 animate-in slide-in-from-bottom-20 duration-1000 delay-500"><div className="animate-bounce mb-2 text-center font-bold font-bold font-bold"><CrownIcon /></div><div className="relative group cursor-zoom-in w-full" onClick={() => onZoom(results[0].imageUrl)}><img src={results[0].imageUrl} className="w-full aspect-square rounded-[3rem] border-8 border-yellow-400 object-cover shadow-2xl hover:scale-105 transition-all" /><div className="absolute inset-0 bg-black/10 opacity-0 group-hover:opacity-100 flex items-center justify-center rounded-[3rem] text-center"><MaximizeIcon /></div></div><div className="h-44 w-full bg-rose-600 rounded-t-[3rem] mt-4 flex flex-col items-center pt-4 text-white font-black shadow-xl text-6xl text-center font-bold text-center font-bold font-bold">1</div><p className="mt-4 font-black text-rose-600 truncate w-full text-2xl leading-tight text-center font-bold text-center font-bold font-bold font-bold">{results[0].name}</p><p className="text-rose-800 text-2xl font-black italic truncate w-full text-center font-bold text-center font-bold font-bold">{results[0].costume}</p></div>}
+                {results[2] && <div className="flex flex-col items-center flex-1 max-w-[180px] animate-in slide-in-from-bottom-10 duration-1000 delay-300"><div className="relative group cursor-zoom-in w-full" onClick={() => onZoom(results[2].imageUrl)}><img src={results[2].imageUrl} className="w-full aspect-square rounded-3xl border-4 border-orange-300 object-cover shadow-lg hover:scale-105 transition-all" /><div className="absolute inset-0 bg-black/10 opacity-0 group-hover:opacity-100 flex items-center justify-center rounded-3xl text-center"><MaximizeIcon /></div></div><div className="h-24 w-full bg-orange-100 rounded-t-[2rem] mt-4 flex flex-col items-center pt-4 font-black text-orange-700 shadow-inner text-3xl text-center font-bold text-center font-bold text-center font-bold text-center font-bold">3</div><p className="mt-3 font-bold text-slate-700 truncate w-full text-lg leading-tight text-center font-bold text-center font-bold font-bold">{results[2].name}</p><p className="text-rose-600 text-xl font-black italic truncate w-full text-center font-bold text-center font-bold font-bold">{results[2].costume}</p></div>}
+            </div>{results.length === 0 && <p className="text-slate-400 font-bold italic text-xl text-center font-bold text-center font-bold font-bold">ממתינים לתוצאות הסופיות... 🥁</p>}</div>
+        );
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
